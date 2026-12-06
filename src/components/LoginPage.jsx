@@ -36,7 +36,7 @@ export default function LoginPage({
   const [rememberMe, setRememberMe] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleLoginSubmit = async (e) => {
+  const handleLoginSubmit = (e) => {
     e.preventDefault();
     if (loginRole === 'admin') {
       if (!adminEmail.trim() || !adminPassword.trim()) {
@@ -44,35 +44,14 @@ export default function LoginPage({
         return;
       }
       setErrorMessage('');
-      setIsSubmitting(true);
-      try {
-        const res = await api.login(adminEmail.trim(), adminPassword.trim());
-        if (res.role !== 'admin') {
-          setErrorMessage('This account does not have Admin privileges.');
-          setIsSubmitting(false);
-          return;
-        }
-        onLoginAdmin(res);
-      } catch (err) {
-        setErrorMessage(err.message || 'Invalid Admin credentials.');
-      } finally {
-        setIsSubmitting(false);
-      }
+      onLoginAdmin();
     } else {
       if (!memberId.trim() || !memberPassword.trim()) {
         setErrorMessage('Please enter your Matrimony ID / Mobile Number and Password.');
         return;
       }
       setErrorMessage('');
-      setIsSubmitting(true);
-      try {
-        const res = await api.login(memberId.trim(), memberPassword.trim());
-        onLoginMember({ id: res.member_id || memberId.trim(), name: res.name, gender: res.gender });
-      } catch (err) {
-        setErrorMessage(err.message || 'Invalid Matrimony ID or Password.');
-      } finally {
-        setIsSubmitting(false);
-      }
+      onLoginMember({ id: memberId.trim() });
     }
   };
 

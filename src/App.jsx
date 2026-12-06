@@ -75,61 +75,31 @@ function AppContent() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const fetchProfiles = useCallback(async (role) => {
-    try {
-      const data = role === 'admin'
-        ? await api.getAdminProfiles()
-        : await api.getProfiles();
-      if (Array.isArray(data)) {
-        setProfiles(data);
-      }
-    } catch (err) {
-      console.warn('Using local fallback profiles:', err.message);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchProfiles(authSession?.role);
-  }, [authSession?.role, fetchProfiles]);
-
   // Login Handlers
-  const handleLoginMember = async (memberData) => {
-    await fetchProfiles('member');
+  const handleLoginMember = (memberData) => {
     const memberProfile = profiles.find(p => p.id === memberData.id) || approvedProfiles[0];
-    const resolvedGender = memberData.gender || memberProfile?.gender || (memberProfile?.role === 'Bride' ? 'Female' : 'Male');
     const session = {
       role: 'member',
       id: memberData.id,
-      name: memberData.name || memberProfile?.name || 'Sanmarga Member',
-      gender: resolvedGender,
+      name: memberProfile?.name || 'Sanmarga Member',
+      gender: memberProfile?.gender || 'Female',
       profile: memberProfile
     };
     setAuthSession(session);
-    localStorage.setItem('vm_session', JSON.stringify(session));
     setActiveTab('matches');
     showToast(`Signed in as ${session.name}`);
-    navigate('/memberdashboard');
   };
 
-  const handleLoginAdmin = async () => {
-    await fetchProfiles('admin');
-    const session = {
-      role: 'admin',
-      name: 'Vadalur Central Admin'
-    };
+  const handleLoginAdmin = () => {
+    const session = { role: 'admin', name: 'Vadalur Central Admin' };
     setAuthSession(session);
-    localStorage.setItem('vm_session', JSON.stringify(session));
-    showToast(`Admin session verified. Loading administration desk.`);
-    navigate('/admindashboard');
+    showToast(`Admin session verified.`);
   };
 
-  const handleLogout = async () => {
-    await api.logout();
-    localStorage.removeItem('vm_session');
+  const handleLogout = () => {
     setAuthSession(null);
     setSelectedProfileForModal(null);
     showToast('Signed out successfully.');
-    navigate('/login');
   };
 
   const handleRegisterSuccess = (newProfile) => {
@@ -137,47 +107,16 @@ function AppContent() {
     showToast(`Registration submitted for ${newProfile.name}. Pending Admin approval.`);
   };
 
-  const handleApproveProfile = async (profileId) => {
-    try {
-      const updated = await api.approveProfile(profileId, 'Admin - Vadalur Office');
-      setProfiles(prev => prev.map(p => (p.id === profileId ? updated : p)));
-      showToast(`Profile ${updated.name || profileId} approved and published.`);
-    } catch (err) {
-      setProfiles(prev => prev.map(p => {
-        if (p.id === profileId) {
-          return {
-            ...p,
-            status: 'approved',
-            approvedAt: 'Just now',
-            approvedBy: 'Admin - Vadalur Office'
-          };
-        }
-        return p;
-      }));
-      const target = profiles.find(p => p.id === profileId);
-      showToast(`Profile ${target?.name || profileId} approved and published.`);
-    }
+  const handleApproveProfile = (profileId) => {
+    setProfiles(prev => prev.map(p => p.id === profileId ? {...p, status: 'approved', approvedAt: 'Just now', approvedBy: 'Admin - Vadalur Office'} : p));
+    const target = profiles.find(p => p.id === profileId);
+    showToast(`Profile ${target?.name || profileId} approved and published.`);
   };
 
-  const handleRejectProfile = async (profileId, reason) => {
-    try {
-      const updated = await api.rejectProfile(profileId, reason);
-      setProfiles(prev => prev.map(p => (p.id === profileId ? updated : p)));
-      showToast(`Profile ${updated.name || profileId} rejected.`);
-    } catch (err) {
-      setProfiles(prev => prev.map(p => {
-        if (p.id === profileId) {
-          return {
-            ...p,
-            status: 'rejected',
-            rejectionReason: reason
-          };
-        }
-        return p;
-      }));
-      const target = profiles.find(p => p.id === profileId);
-      showToast(`Profile ${target?.name || profileId} rejected.`);
-    }
+  const handleRejectProfile = (profileId, reason) => {
+    setProfiles(prev => prev.map(p => p.id === profileId ? {...p, status: 'rejected', rejectionReason: reason} : p));
+    const target = profiles.find(p => p.id === profileId);
+    showToast(`Profile ${target?.name || profileId} rejected.`);
   };
 
   const handleSendInterest = (profile) => {
