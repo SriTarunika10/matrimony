@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
-import { 
-  X, 
-  Upload, 
-  FileText, 
-  CheckCircle2, 
-  ShieldCheck, 
-  Home, 
+import {
+  X,
+  Upload,
+  FileText,
+  CheckCircle2,
+  ShieldCheck,
+  Home,
   User,
   ArrowRight,
   ArrowLeft,
@@ -21,8 +21,11 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { VALLALAR_MAHAMANTHIRAM, VALLALAR_MOTTO } from '../data/mockProfiles';
+import { useLanguage } from '../context/LanguageContext';
+import { api } from '../services/api';
 
 export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }) {
+  const { lang, t } = useLanguage();
   if (!isOpen) return null;
 
   // Question step tracker (1 to 8: 7 questions + 1 final review)
@@ -31,7 +34,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
 
   // Form Fields State
   const [formData, setFormData] = useState({
-    // Question 1: Name & Gender
+    // Question 1: Name, Gender & Photo
     name: 'Sri Tarunika',
     gender: 'Female',
     age: '26',
@@ -39,7 +42,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
     height: "5' 5\" (165 cm)",
     motherTongue: 'Tamil',
     phone: '9840123456',
-    
+    photo: '',
+
     // Question 2: Residential Address
     doorNo: '3/134, VKV Nagar',
     street: 'Sanmarga Salai',
@@ -71,6 +75,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
     // Question 7: Jaatagam / Horoscope Upload
     jaatagamUploaded: true,
     jaatagamFileName: 'Jathagam_Chart_Scan.jpg',
+    jaatagamPreviewUrl: '',
     raasi: 'Kanni (Virgo)',
     nakshatram: 'Uthiram',
     lagnam: 'Thulam',
@@ -82,10 +87,13 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
   const [draftSavedTime, setDraftSavedTime] = useState(null);
   const [submitted, setSubmitted] = useState(false);
   const [stepError, setStepError] = useState('');
+  const [photoUploading, setPhotoUploading] = useState(false);
+  const [jaatagamUploading, setJaatagamUploading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const districts = [
-    'Cuddalore (Vadalur)', 'Chennai', 'Coimbatore', 'Tiruchirappalli (Trichy)', 
-    'Madurai', 'Salem', 'Thanjavur', 'Kanchipuram', 'Vellore', 'Erode', 
+    'Cuddalore (Vadalur)', 'Chennai', 'Coimbatore', 'Tiruchirappalli (Trichy)',
+    'Madurai', 'Salem', 'Thanjavur', 'Kanchipuram', 'Vellore', 'Erode',
     'Tirunelveli', 'Dindigul', 'Villupuram', 'Other'
   ];
 
@@ -95,14 +103,49 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
     setStepError('');
   };
 
-  const handleFileUpload = (e) => {
+  const handlePhotoUpload = async (e) => {
     const file = e.target.files[0];
-    if (file) {
-      setFormData(prev => ({ 
-        ...prev, 
-        jaatagamFileName: file.name,
-        jaatagamUploaded: true 
+    if (!file) return;
+    setPhotoUploading(true);
+    setStepError('');
+    try {
+      const res = await api.uploadPhoto(file);
+      setFormData(prev => ({
+        ...prev,
+        photo: res.fullUrl,
       }));
+    } catch (err) {
+      // Fallback preview if backend is temporarily offline
+      const localUrl = URL.createObjectURL(file);
+      setFormData(prev => ({
+        ...prev,
+        photo: localUrl,
+      }));
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setJaatagamUploading(true);
+    try {
+      const res = await api.uploadJaatagam(file);
+      setFormData(prev => ({
+        ...prev,
+        jaatagamFileName: res.filename || file.name,
+        jaatagamPreviewUrl: res.fullUrl,
+        jaatagamUploaded: true,
+      }));
+    } catch (err) {
+      setFormData(prev => ({
+        ...prev,
+        jaatagamFileName: file.name,
+        jaatagamUploaded: true,
+      }));
+    } finally {
+      setJaatagamUploading(false);
     }
   };
 
@@ -130,10 +173,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
         return;
       }
     } else if (currentStep === 3) {
-      if (!formData.religion.trim()) {
-        setStepError('Please specify religion / spiritual tradition.');
-        return;
-      }
+      // no required field for step 3 after religion removed
     } else if (currentStep === 4) {
       if (!formData.job.trim()) {
         setStepError('Please enter candidate profession / job.');
@@ -155,7 +195,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
         return;
       }
     }
-    
+
     setStepError('');
     setCurrentStep(prev => prev + 1);
   };
@@ -165,24 +205,35 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
     setCurrentStep(prev => Math.max(prev - 1, 1));
   };
 
-  const handleFinalSubmit = () => {
-    const newProfile = {
-      id: `VM-${Math.floor(100 + Math.random() * 900)}`,
+  const handleFinalSubmit = async () => {
+    setIsSubmitting(true);
+    setStepError('');
+    const defaultPhoto =
+      formData.gender === 'Female'
+        ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=700&q=80'
+        : 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=700&q=80';
+
+    const profilePayload = {
       name: formData.name,
       gender: formData.gender,
       role: formData.gender === 'Female' ? 'Bride' : 'Groom',
       age: parseInt(formData.age, 10) || 26,
       dob: formData.dob,
       height: formData.height,
-      photo: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=700&q=80',
+      photo: formData.photo || defaultPhoto,
       religion: formData.religion,
       caste: "Samarasa Suddha Sanmarga",
       motherTongue: formData.motherTongue,
+      phone: formData.phone || '+91 98401 00000',
+      parentPhone: formData.phone || '+91 94432 00000',
+      contactPerson: 'Parents / Candidate',
+      contactTiming: '9:00 AM - 8:00 PM',
       job: formData.job,
       employedIn: formData.employedIn || 'Institution / Corporate',
       salary: formData.salary,
       education: formData.education || 'Graduate Degree',
-      
+      password: 'password123',
+
       address: {
         doorNo: formData.doorNo || 'Illam',
         street: formData.street || 'Sanmarga Salai',
@@ -195,23 +246,18 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
       vallalarFollowYears: parseInt(formData.vallalarFollowYears, 10) || 1,
       vallalarExperience: formData.vallalarExperience,
       eatNonVeg: formData.eatNonVeg,
-      nonVegFollowYears: formData.eatNonVeg === 'Yes' 
-        ? formData.nonVegFollowYears 
+      nonVegFollowYears: formData.eatNonVeg === 'Yes'
+        ? formData.nonVegFollowYears
         : 'Pure Vegetarian (Jeeva Karunyam Practitioner)',
 
       jaatagamUploaded: formData.jaatagamUploaded,
       jaatagamFileName: formData.jaatagamFileName || 'Candidate_Jaatagam.pdf',
-      jaatagamPreviewUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80',
+      jaatagamPreviewUrl: formData.jaatagamPreviewUrl || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=80',
       raasi: formData.raasi,
       nakshatram: formData.nakshatram,
       lagnam: formData.lagnam,
       dosham: formData.dosham,
 
-      status: 'pending',
-      submittedAt: 'Just now (New Registration)',
-      approvedAt: null,
-      approvedBy: null,
-      rejectionReason: '',
       about: formData.about,
       family: {
         father: 'Sanmarga Devotee',
@@ -220,11 +266,39 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
       }
     };
 
-    onRegisterSuccess(newProfile);
-    setSubmitted(true);
+    try {
+      const created = await api.createProfile(profilePayload);
+      onRegisterSuccess(created);
+      setSubmitted(true);
+    } catch (err) {
+      // Fallback to local state if API is unreachable
+      onRegisterSuccess({
+        ...profilePayload,
+        id: `VM-${Math.floor(100 + Math.random() * 900)}`,
+        status: 'pending',
+        submittedAt: 'Just now (New Registration)',
+        approvedAt: null,
+        approvedBy: null,
+        rejectionReason: '',
+      });
+      setSubmitted(true);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const questionTitles = [
+  const isTa = lang === 'ta';
+
+  const questionTitles = isTa ? [
+    "மணமகள் / மணமகன் பெயர் & பாலினம்",
+    "குடியிருப்பு முகவரி",
+    "சமயம் & ஆன்மீக மரபு",
+    "தொழில் & ஆண்டு வருமானம்",
+    "வள்ளலார் சன்மார்க்க அனுபவம்",
+    "சைவ உணவு உறுதிமொழி",
+    "ஜாதகம் பதிவேற்றம்",
+    "சரிபார்ப்பு & நிர்வாக ஒப்புதலுக்குச் சமர்ப்பி"
+  ] : [
     "Candidate Full Name & Gender",
     "Residential Address",
     "Religion & Spiritual Tradition",
@@ -237,38 +311,37 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs overflow-y-auto">
-      
-      {/* Modal Container (White & Sandal Theme) */}
-      <div className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl overflow-hidden flex flex-col my-auto border border-line">
-        
+
+      <div
+        className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl overflow-hidden flex flex-col my-auto"
+        style={{ border: '1px solid #EAE1D3' }}
+      >
+
         {/* ================= MODAL TOP HEADER ================= */}
-        <div className="p-5 flex items-center justify-between border-b border-line bg-white">
+        <div
+          className="p-5 flex items-center justify-between"
+          style={{ borderBottom: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
+        >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-lg flex items-center justify-center text-lg shadow-2xs bg-sandal-700 text-jyothi">
+            <div
+              className="w-10 h-10 rounded-lg flex items-center justify-center text-lg shadow-2xs"
+              style={{ backgroundColor: '#874812', color: '#B48A4A' }}
+            >
               🪔
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-bold text-sm leading-tight text-content-primary">
+                <h2 className="font-bold text-sm leading-tight" style={{ color: '#2B2118' }}>
                   Vallalar Matrimony Registration
                 </h2>
-                
-                {/* Sanmarga Flag Pill Indicator */}
-                <div className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-sandal-100 border border-line">
-                  <div className="w-3.5 h-2.5 rounded-xs overflow-hidden flex flex-col border border-slate-300">
-                    <div className="h-1.5 w-full bg-jyothi" />
-                    <div className="h-1 w-full bg-white" />
-                  </div>
-                  <span className="text-[9px] font-bold uppercase tracking-wider text-sandal-600">
-                    Sanmarga
-                  </span>
-                </div>
-
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-sandal-100 text-sandal-700">
+                <span
+                  className="px-2 py-0.5 rounded text-[10px] font-semibold"
+                  style={{ backgroundColor: '#FAF4EB', color: '#874812' }}
+                >
                   Step {currentStep} of {currentStep <= totalQuestions ? totalQuestions : 'Review'}
                 </span>
               </div>
-              <p className="text-[11px] mt-0.5 text-content-secondary">
+              <p className="text-[11px] mt-0.5" style={{ color: '#66574A' }}>
                 {submitted ? 'Completed' : questionTitles[currentStep - 1]}
               </p>
             </div>
@@ -277,8 +350,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
           <div className="flex items-center gap-2">
             {/* Draft Saved Feedback Toast */}
             {draftSavedTime && (
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200 animate-in fade-in">
-                <Check className="w-3 h-3 text-amber-600" />
+              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200 animate-in fade-in">
+                <Check className="w-3 h-3 text-emerald-600" />
                 Draft saved at {draftSavedTime}
               </span>
             )}
@@ -293,70 +366,80 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
           </div>
         </div>
 
-        {/* Linear Progress Bar (Sandal & Gold) */}
+        {/* Linear Progress Bar */}
         {!submitted && (
-          <div className="w-full bg-sandal-100 h-1.5 border-b border-line">
-            <div 
-              className="h-1.5 bg-sandal-700 transition-all duration-300"
-              style={{ width: `${(Math.min(currentStep, totalQuestions) / totalQuestions) * 100}%` }}
+          <div className="w-full bg-slate-100 h-1.5">
+            <div
+              className="h-1.5 transition-all duration-300"
+              style={{
+                backgroundColor: '#874812',
+                width: `${(Math.min(currentStep, totalQuestions) / totalQuestions) * 100}%`
+              }}
             />
           </div>
         )}
 
         {/* ================= MODAL BODY ================= */}
-        <div className="p-6 sm:p-8 text-xs text-content-primary" style={{ minHeight: '380px' }}>
-          
+        <div className="p-6 sm:p-8 text-xs" style={{ color: '#2B2118', minHeight: '380px' }}>
+
           {submitted ? (
             /* ================= SUBMISSION SUCCESS STATE ================= */
             <div className="py-8 text-center space-y-4">
-              <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto shadow-sm bg-sandal-100 text-sandal-700">
-                <CheckCircle2 className="w-10 h-10 text-sandal-700" />
+              <div
+                className="w-16 h-16 rounded-full flex items-center justify-center mx-auto shadow-sm"
+                style={{ backgroundColor: '#FAF4EB', color: '#874812' }}
+              >
+                <CheckCircle2 className="w-10 h-10" />
               </div>
 
               <div className="space-y-1">
-                <h3 className="text-lg font-bold text-content-primary">
+                <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                   Account Submitted for Admin Verification
                 </h3>
-                <p className="text-xs max-w-md mx-auto leading-relaxed text-content-secondary">
+                <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: '#66574A' }}>
                   Your details and Jaatagam file have been forwarded to the <strong>Vadalur Central Administrative Desk</strong>.
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl text-left text-xs max-w-md mx-auto space-y-2 bg-sandal-100 border border-line">
+              <div
+                className="p-4 rounded-xl text-left text-xs max-w-md mx-auto space-y-2"
+                style={{ backgroundColor: '#FAF4EB', border: '1px solid #EAE1D3' }}
+              >
                 <div className="flex justify-between items-center pb-2 border-b border-line">
-                  <span className="text-content-secondary">Application Status:</span>
-                  <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                  <span style={{ color: '#66574A' }}>Application Status:</span>
+                  <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-200">
                     Pending Admin Approval
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-content-secondary">Candidate:</span>
-                  <strong className="text-content-primary">{formData.name} ({formData.gender})</strong>
+                  <span style={{ color: '#66574A' }}>Candidate:</span>
+                  <strong style={{ color: '#2B2118' }}>{formData.name} ({formData.gender})</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-content-secondary">Years Following Vallalar:</span>
-                  <strong className="text-content-primary">{formData.vallalarFollowYears} Years</strong>
+                  <span style={{ color: '#66574A' }}>Years Following Vallalar:</span>
+                  <strong style={{ color: '#2B2118' }}>{formData.vallalarFollowYears} Years</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-content-secondary">Jeeva Karunyam:</span>
-                  <strong className="text-sandal-700">
+                  <span style={{ color: '#66574A' }}>Jeeva Karunyam:</span>
+                  <strong style={{ color: '#874812' }}>
                     {formData.eatNonVeg === 'No' ? 'Pure Vegetarian (ஜீவகாருண்யம்)' : `Non-veg (${formData.nonVegFollowYears})`}
                   </strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-content-secondary">Uploaded Jaatagam:</span>
-                  <strong className="text-content-primary">{formData.jaatagamFileName}</strong>
+                  <span style={{ color: '#66574A' }}>Uploaded Jaatagam:</span>
+                  <strong style={{ color: '#2B2118' }}>{formData.jaatagamFileName}</strong>
                 </div>
               </div>
 
-              <p className="text-xs max-w-md mx-auto leading-relaxed text-content-muted">
+              <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: '#89938F' }}>
                 Note: As per Samarasa Suddha Sanmarga rules, profiles are made public to other members <strong>only after official review and approval</strong> by the Admin.
               </p>
 
               <div className="pt-2">
                 <button
                   onClick={onClose}
-                  className="h-11 px-8 rounded-lg text-xs font-semibold text-white transition shadow-sm cursor-pointer bg-sandal-700"
+                  className="h-11 px-8 rounded-lg text-xs font-semibold text-white transition shadow-sm cursor-pointer"
+                  style={{ backgroundColor: '#874812' }}
                 >
                   Close & Return to Sign In
                 </button>
@@ -365,10 +448,13 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
           ) : (
             /* ================= SINGLE QUESTION AT A TIME ================= */
             <div className="space-y-6">
-              
+
               {/* Step Error Notice */}
               {stepError && (
-                <div className="p-3 rounded-lg text-xs font-semibold flex items-center gap-2 bg-red-50 border border-red-200 text-red-700">
+                <div
+                  className="p-3 rounded-lg text-xs font-semibold flex items-center gap-2"
+                  style={{ backgroundColor: '#FEF2F2', border: '1px solid #FECACA', color: '#B91C1C' }}
+                >
                   <AlertCircle className="w-4 h-4 flex-shrink-0" />
                   <span>{stepError}</span>
                 </div>
@@ -378,20 +464,73 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 1 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Question 1 of 7 • Candidate Identity
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       What is the candidate's full name and gender?
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Please provide the official legal name and alliance details for matrimonial records.
                     </p>
                   </div>
 
                   <div className="space-y-4 pt-1">
+                    {/* Profile Photo Upload */}
+                    <div
+                      className="flex items-center gap-4 p-3.5 rounded-xl border"
+                      style={{ backgroundColor: '#FAF4EB', borderColor: '#EAE1D3' }}
+                    >
+                      <div
+                        className="w-16 h-16 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0 border-2 bg-white"
+                        style={{ borderColor: '#874812' }}
+                      >
+                        {formData.photo ? (
+                          <img
+                            src={formData.photo}
+                            alt="Profile Preview"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <User className="w-7 h-7 text-sandal-400" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold" style={{ color: '#2B2118' }}>
+                          {isTa ? 'சுயவிவரப் புகைப்படம் பதிவேற்றம்' : 'Upload Profile Photo'}
+                        </p>
+                        <p className="text-[11px] mt-0.5" style={{ color: '#66574A' }}>
+                          {isTa
+                            ? 'JPG, PNG அல்லது WEBP (அதிகபட்சம் 10MB)'
+                            : 'Clear face photo in JPG, PNG, or WEBP (Max 10MB)'}
+                        </p>
+                        <label
+                          className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white cursor-pointer transition hover:opacity-90"
+                          style={{ backgroundColor: '#874812' }}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {photoUploading
+                              ? (isTa ? 'பதிவேற்றுகிறது...' : 'Uploading...')
+                              : formData.photo
+                                ? (isTa ? 'புகைப்படத்தை மாற்று' : 'Change Photo')
+                                : (isTa ? 'புகைப்படம் தேர்ந்தெடு' : 'Choose Photo')}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handlePhotoUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
                     <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                         Candidate Full Name *
                       </label>
                       <input
@@ -400,21 +539,23 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                         value={formData.name}
                         onChange={handleInputChange}
                         placeholder="e.g. Sri Tarunika / R. Saravanan"
-                        className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                        className="w-full h-11 px-3.5 rounded-lg text-xs"
+                        style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         autoFocus
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Alliance (Gender) *
                         </label>
                         <select
                           name="gender"
                           value={formData.gender}
                           onChange={handleInputChange}
-                          className="w-full h-11 px-3.5 rounded-lg text-xs bg-white border border-line"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs bg-white"
+                          style={{ border: '1px solid #EAE1D3' }}
                         >
                           <option value="Female">Bride (பெண்)</option>
                           <option value="Male">Groom (ஆண்)</option>
@@ -422,7 +563,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Age & Date of Birth *
                         </label>
                         <div className="grid grid-cols-2 gap-2">
@@ -432,14 +573,16 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                             value={formData.age}
                             onChange={handleInputChange}
                             placeholder="Age (e.g. 26)"
-                            className="w-full h-11 px-3 rounded-lg text-xs border border-line bg-white"
+                            className="w-full h-11 px-3 rounded-lg text-xs"
+                            style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                           />
                           <input
                             type="date"
                             name="dob"
                             value={formData.dob}
                             onChange={handleInputChange}
-                            className="w-full h-11 px-2.5 rounded-lg text-xs border border-line bg-white"
+                            className="w-full h-11 px-2.5 rounded-lg text-xs"
+                            style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                           />
                         </div>
                       </div>
@@ -447,7 +590,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Height
                         </label>
                         <input
@@ -456,12 +599,13 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.height}
                           onChange={handleInputChange}
                           placeholder="e.g. 5' 5&quot; (165 cm)"
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Contact Phone Number *
                         </label>
                         <input
@@ -470,7 +614,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.phone}
                           onChange={handleInputChange}
                           placeholder="e.g. 9840123456"
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
                     </div>
@@ -482,13 +627,16 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 2 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Question 2 of 7 • Residential Address
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       What is your complete residential address?
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Residential details are required for institutional verification and family communication.
                     </p>
                   </div>
@@ -496,7 +644,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                   <div className="space-y-4 pt-1">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Door No / House Name *
                         </label>
                         <input
@@ -505,13 +653,14 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.doorNo}
                           onChange={handleInputChange}
                           placeholder="e.g. 3/134, VKV Nagar, Arul Illam"
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                           autoFocus
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Street / Locality
                         </label>
                         <input
@@ -520,14 +669,15 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.street}
                           onChange={handleInputChange}
                           placeholder="e.g. Sanmarga Salai, 2nd Cross"
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           City / Town *
                         </label>
                         <input
@@ -537,19 +687,21 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           onChange={handleInputChange}
                           placeholder="e.g. Coimbatore / Vadalur"
                           required
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           District *
                         </label>
                         <select
                           name="district"
                           value={formData.district}
                           onChange={handleInputChange}
-                          className="w-full h-11 px-3.5 rounded-lg text-xs bg-white border border-line"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs bg-white"
+                          style={{ border: '1px solid #EAE1D3' }}
                         >
                           {districts.map((d, i) => (
                             <option key={i} value={d}>{d}</option>
@@ -560,7 +712,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Postal Pincode *
                         </label>
                         <input
@@ -569,12 +721,13 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.pincode}
                           onChange={handleInputChange}
                           placeholder="e.g. 641022"
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           State
                         </label>
                         <input
@@ -582,7 +735,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           name="state"
                           value={formData.state}
                           readOnly
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-sandal-100 text-content-secondary"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FAF4EB', color: '#66574A' }}
                         />
                       </div>
                     </div>
@@ -594,46 +748,85 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 3 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Question 3 of 7 • Spiritual Tradition
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       What is your religion and faith tradition?
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Vallalar Matrimony is dedicated to Samarasa Suddha Sanmarga universal fellowship.
                     </p>
                   </div>
 
                   <div className="space-y-4 pt-1">
-                    <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-content-primary">
-                        Religion / Spiritual Path *
-                      </label>
-                      <input
-                        type="text"
-                        name="religion"
-                        value={formData.religion}
-                        onChange={handleInputChange}
-                        className="w-full h-11 px-3.5 rounded-lg text-xs font-semibold border border-line bg-white text-sandal-700"
-                        autoFocus
-                      />
-                      <p className="text-[11px] mt-1 text-slate-500">
-                        Default: Samarasa Suddha Sanmarga Sathya Sangam (All Sanmarga & Arutperunjothi followers are welcome).
-                      </p>
+                    {/* Profile Photo Upload */}
+                    <div
+                      className="flex items-center gap-4 p-3.5 rounded-xl border"
+                      style={{ backgroundColor: '#FAF4EB', borderColor: '#EAE1D3' }}
+                    >
+                      <div
+                        className="w-16 h-16 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0 border-2 bg-white"
+                        style={{ borderColor: '#874812' }}
+                      >
+                        {formData.photo ? (
+                          <img
+                            src={formData.photo}
+                            alt="Profile Preview"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <User className="w-7 h-7 text-sandal-400" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold" style={{ color: '#2B2118' }}>
+                          {isTa ? 'சுயவிவரப் புகைப்படம் பதிவேற்றம்' : 'Upload Profile Photo'}
+                        </p>
+                        <p className="text-[11px] mt-0.5" style={{ color: '#66574A' }}>
+                          {isTa
+                            ? 'JPG, PNG அல்லது WEBP (அதிகபட்சம் 10MB)'
+                            : 'Clear face photo in JPG, PNG, or WEBP (Max 10MB)'}
+                        </p>
+                        <label
+                          className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white cursor-pointer transition hover:opacity-90"
+                          style={{ backgroundColor: '#874812' }}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {photoUploading
+                              ? (isTa ? 'பதிவேற்றுகிறது...' : 'Uploading...')
+                              : formData.photo
+                                ? (isTa ? 'புகைப்படத்தை மாற்று' : 'Change Photo')
+                                : (isTa ? 'புகைப்படம் தேர்ந்தெடு' : 'Choose Photo')}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handlePhotoUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
                     </div>
 
-                    <div className="p-4 rounded-xl space-y-2 bg-sandal-100 border border-line">
-                      <span className="font-semibold text-xs block text-content-primary">
-                        Casteless Brotherhood Principle (சாதி மத பேதமற்ற சன்மார்க்கம்)
+                    <div
+                      className="p-4 rounded-xl space-y-2"
+                      style={{ backgroundColor: '#FAF4EB', border: '1px solid #EAE1D3' }}
+                    >
+                      <span className="font-semibold text-xs block" style={{ color: '#2B2118' }}>
+                        Casteless Brotherhood Principle
                       </span>
-                      <p className="text-xs leading-relaxed text-content-secondary">
-                        In accordance with Thiru Arutprakasa Vallalar's divine precept, our platform unites souls on the foundation of <em>Jeeva Karunyam</em> (universal compassion to all life) and truth without caste divisions.
+                      <p className="text-xs leading-relaxed" style={{ color: '#66574A' }}>
+                        In accordance with Thiru Arutprakasa Vallalar's divine precept, our platform transcends caste barriers and unites souls on the foundation of <em>Jeeva Karunyam</em> (universal compassion to all life) and truth.
                       </p>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                         Mother Tongue
                       </label>
                       <input
@@ -641,7 +834,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                         name="motherTongue"
                         value={formData.motherTongue}
                         onChange={handleInputChange}
-                        className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                        className="w-full h-11 px-3.5 rounded-lg text-xs"
+                        style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                       />
                     </div>
                   </div>
@@ -652,20 +846,73 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 4 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Question 4 of 7 • Profession & Income
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       What is your job and annual salary?
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Specify the candidate's career designation, employer, and annual compensation range.
                     </p>
                   </div>
 
                   <div className="space-y-4 pt-1">
+                    {/* Profile Photo Upload */}
+                    <div
+                      className="flex items-center gap-4 p-3.5 rounded-xl border"
+                      style={{ backgroundColor: '#FAF4EB', borderColor: '#EAE1D3' }}
+                    >
+                      <div
+                        className="w-16 h-16 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0 border-2 bg-white"
+                        style={{ borderColor: '#874812' }}
+                      >
+                        {formData.photo ? (
+                          <img
+                            src={formData.photo}
+                            alt="Profile Preview"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <User className="w-7 h-7 text-sandal-400" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold" style={{ color: '#2B2118' }}>
+                          {isTa ? 'சுயவிவரப் புகைப்படம் பதிவேற்றம்' : 'Upload Profile Photo'}
+                        </p>
+                        <p className="text-[11px] mt-0.5" style={{ color: '#66574A' }}>
+                          {isTa
+                            ? 'JPG, PNG அல்லது WEBP (அதிகபட்சம் 10MB)'
+                            : 'Clear face photo in JPG, PNG, or WEBP (Max 10MB)'}
+                        </p>
+                        <label
+                          className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white cursor-pointer transition hover:opacity-90"
+                          style={{ backgroundColor: '#874812' }}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {photoUploading
+                              ? (isTa ? 'பதிவேற்றுகிறது...' : 'Uploading...')
+                              : formData.photo
+                                ? (isTa ? 'புகைப்படத்தை மாற்று' : 'Change Photo')
+                                : (isTa ? 'புகைப்படம் தேர்ந்தெடு' : 'Choose Photo')}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handlePhotoUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
                     <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                         Job / Profession *
                       </label>
                       <input
@@ -675,14 +922,15 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                         onChange={handleInputChange}
                         placeholder="e.g. Senior AI/ML Engineer / Doctor / Professor / Business"
                         required
-                        className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                        className="w-full h-11 px-3.5 rounded-lg text-xs"
+                        style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         autoFocus
                       />
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Employer / Institution / Firm
                         </label>
                         <input
@@ -691,19 +939,21 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.employedIn}
                           onChange={handleInputChange}
                           placeholder="e.g. Leading Technology Firm"
-                          className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                           Annual Salary Range *
                         </label>
                         <select
                           name="salary"
                           value={formData.salary}
                           onChange={handleInputChange}
-                          className="w-full h-11 px-3.5 rounded-lg text-xs bg-white border border-line"
+                          className="w-full h-11 px-3.5 rounded-lg text-xs bg-white"
+                          style={{ border: '1px solid #EAE1D3' }}
                         >
                           <option value="₹3 - 5 Lakhs P.A.">₹3 - 5 Lakhs P.A.</option>
                           <option value="₹5 - 8 Lakhs P.A.">₹5 - 8 Lakhs P.A.</option>
@@ -717,7 +967,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                         Highest Educational Qualification
                       </label>
                       <input
@@ -726,7 +976,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                         value={formData.education}
                         onChange={handleInputChange}
                         placeholder="e.g. B.Tech / M.S. Information Technology"
-                        className="w-full h-11 px-3.5 rounded-lg text-xs border border-line bg-white"
+                        className="w-full h-11 px-3.5 rounded-lg text-xs"
+                        style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                       />
                     </div>
                   </div>
@@ -737,27 +988,81 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 5 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Question 5 of 7 • Sanmarga Association
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       How many years have you been following Vallalar?
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Indicate how long you and your family have embraced Thiru Arutprakasa Vallalar's path.
                     </p>
                   </div>
 
                   <div className="space-y-4 pt-1">
+                    {/* Profile Photo Upload */}
+                    <div
+                      className="flex items-center gap-4 p-3.5 rounded-xl border"
+                      style={{ backgroundColor: '#FAF4EB', borderColor: '#EAE1D3' }}
+                    >
+                      <div
+                        className="w-16 h-16 rounded-full overflow-hidden flex items-center justify-center flex-shrink-0 border-2 bg-white"
+                        style={{ borderColor: '#874812' }}
+                      >
+                        {formData.photo ? (
+                          <img
+                            src={formData.photo}
+                            alt="Profile Preview"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <User className="w-7 h-7 text-sandal-400" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-bold" style={{ color: '#2B2118' }}>
+                          {isTa ? 'சுயவிவரப் புகைப்படம் பதிவேற்றம்' : 'Upload Profile Photo'}
+                        </p>
+                        <p className="text-[11px] mt-0.5" style={{ color: '#66574A' }}>
+                          {isTa
+                            ? 'JPG, PNG அல்லது WEBP (அதிகபட்சம் 10MB)'
+                            : 'Clear face photo in JPG, PNG, or WEBP (Max 10MB)'}
+                        </p>
+                        <label
+                          className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-white cursor-pointer transition hover:opacity-90"
+                          style={{ backgroundColor: '#874812' }}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>
+                            {photoUploading
+                              ? (isTa ? 'பதிவேற்றுகிறது...' : 'Uploading...')
+                              : formData.photo
+                                ? (isTa ? 'புகைப்படத்தை மாற்று' : 'Change Photo')
+                                : (isTa ? 'புகைப்படம் தேர்ந்தெடு' : 'Choose Photo')}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handlePhotoUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
                     <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                         Years of Following Vallalar *
                       </label>
                       <select
                         name="vallalarFollowYears"
                         value={formData.vallalarFollowYears}
                         onChange={handleInputChange}
-                        className="w-full h-11 px-3.5 rounded-lg text-xs bg-white border border-line"
+                        className="w-full h-11 px-3.5 rounded-lg text-xs bg-white"
+                        style={{ border: '1px solid #EAE1D3' }}
                         autoFocus
                       >
                         <option value="1">1 - 2 Years (Recent Practitioner)</option>
@@ -769,7 +1074,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold mb-1.5 text-content-primary">
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: '#2B2118' }}>
                         Daily Prayer & Sanmarga Service Details
                       </label>
                       <textarea
@@ -778,7 +1083,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                         value={formData.vallalarExperience}
                         onChange={handleInputChange}
                         placeholder="e.g. Daily Arutperunjothi Agaval recitation, Vadalur Thai Poosam pilgrimage, and participation in Sanmarga Annadhanam service."
-                        className="w-full p-3.5 rounded-lg text-xs border border-line bg-white"
+                        className="w-full p-3.5 rounded-lg text-xs"
+                        style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                       />
                     </div>
                   </div>
@@ -789,13 +1095,16 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 6 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Question 6 of 7 • Jeeva Karunyam Assessment
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       Do you eat Non-veg?
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Vallalar proclaimed: <em>"ஜீவகாருண்யமே மோட்ச வீட்டின் திறவுகோல்"</em> (Compassion to all life is the key to liberation).
                     </p>
                   </div>
@@ -803,12 +1112,11 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                   <div className="space-y-4 pt-1">
                     {/* Radio Options */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label 
-                        className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                          formData.eatNonVeg === 'No' 
-                            ? 'border-sandal-700 bg-sandal-100 shadow-xs' 
-                            : 'border-line hover:border-slate-300'
-                        }`}
+                      <label
+                        className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${formData.eatNonVeg === 'No'
+                          ? 'border-evergreen bg-surface-secondary shadow-xs'
+                          : 'border-line hover:border-slate-300'
+                          }`}
                       >
                         <input
                           type="radio"
@@ -816,24 +1124,23 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value="No"
                           checked={formData.eatNonVeg === 'No'}
                           onChange={handleInputChange}
-                          className="mt-1 w-4 h-4 text-sandal-700"
+                          className="mt-1 w-4 h-4 text-evergreen"
                         />
                         <div>
-                          <span className="font-bold text-xs block text-sandal-700">
+                          <span className="font-bold text-xs block" style={{ color: '#874812' }}>
                             No — Pure Vegetarian
                           </span>
-                          <span className="text-[11px] text-content-secondary">
+                          <span className="text-[11px]" style={{ color: '#66574A' }}>
                             Strict Jeeva Karunyam practitioner (no meat, fish, or egg).
                           </span>
                         </div>
                       </label>
 
-                      <label 
-                        className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-                          formData.eatNonVeg === 'Yes' 
-                            ? 'border-amber-500 bg-amber-50/50 shadow-xs' 
-                            : 'border-line hover:border-slate-300'
-                        }`}
+                      <label
+                        className={`p-4 rounded-xl border cursor-pointer transition flex items-start gap-3 ${formData.eatNonVeg === 'Yes'
+                          ? 'border-amber-500 bg-amber-50/50 shadow-xs'
+                          : 'border-line hover:border-slate-300'
+                          }`}
                       >
                         <input
                           type="radio"
@@ -847,7 +1154,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           <span className="font-bold text-xs block" style={{ color: '#854D0E' }}>
                             Yes — Currently Consume Non-veg
                           </span>
-                          <span className="text-[11px] text-content-secondary">
+                          <span className="text-[11px]" style={{ color: '#66574A' }}>
                             Requires declaring duration and transition willingness.
                           </span>
                         </div>
@@ -856,7 +1163,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
 
                     {/* CONDITIONAL SUB-QUESTION: IF YES, ASK HOW MANY YEARS */}
                     {formData.eatNonVeg === 'Yes' && (
-                      <div 
+                      <div
                         className="p-5 rounded-xl space-y-3.5 animate-in slide-in-from-top-2 duration-200"
                         style={{ backgroundColor: '#FEF9C3', border: '1px solid #FDE047' }}
                       >
@@ -866,7 +1173,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                             Required Follow-up: How many years have you followed a Non-veg diet?
                           </h4>
                         </div>
-                        
+
                         <div>
                           <label className="block text-[11px] font-semibold text-amber-800 mb-1">
                             Duration & Diet Details *
@@ -899,7 +1206,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                             <option value="Discussion">Open to discuss with alliance family</option>
                           </select>
                         </div>
-                        
+
                         <p className="text-[11px] text-amber-700">
                           ⚠️ Notice: The Administrative Verification Desk evaluates dietary declarations prior to profile approval.
                         </p>
@@ -913,35 +1220,41 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 7 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Question 7 of 7 • Horoscope Verification
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       Please upload your Jaatagam (Horoscope Chart)
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Upload a legible scan of the birth chart for astrological matching and administrative verification.
                     </p>
                   </div>
 
                   <div className="space-y-4 pt-1">
                     {/* File Upload Box */}
-                    <div className="border-2 border-dashed border-sandal-600 rounded-xl p-6 text-center cursor-pointer transition relative bg-sandal-100">
+                    <div
+                      className="border-2 border-dashed rounded-xl p-6 text-center cursor-pointer transition relative"
+                      style={{ borderColor: '#A46116', backgroundColor: '#FAF4EB' }}
+                    >
                       <input
                         type="file"
                         accept="image/*,.pdf"
                         onChange={handleFileUpload}
                         className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                       />
-                      <Upload className="w-8 h-8 mx-auto mb-2 text-sandal-700" />
-                      <p className="font-bold text-xs text-content-primary">
+                      <Upload className="w-8 h-8 mx-auto mb-2" style={{ color: '#874812' }} />
+                      <p className="font-bold text-xs" style={{ color: '#2B2118' }}>
                         {formData.jaatagamFileName || 'Click to select or drag Jaatagam file (PDF / Image)'}
                       </p>
-                      <p className="text-[11px] mt-1 text-content-secondary">
+                      <p className="text-[11px] mt-1" style={{ color: '#66574A' }}>
                         Supported formats: JPG, PNG, PDF (Max size: 10 MB). Clear scan of Raasi and Navamsa chart.
                       </p>
                       {formData.jaatagamUploaded && (
-                        <span className="inline-flex items-center gap-1.5 mt-3 px-3 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-900 border border-amber-300">
+                        <span className="inline-flex items-center gap-1.5 mt-3 px-3 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           File Attached: {formData.jaatagamFileName}
                         </span>
@@ -951,7 +1264,7 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                     {/* Astrological Parameters */}
                     <div className="grid grid-cols-2 gap-3 pt-1">
                       <div>
-                        <label className="block text-xs font-semibold mb-1 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2118' }}>
                           Raasi (Moon Sign)
                         </label>
                         <input
@@ -960,12 +1273,13 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.raasi}
                           onChange={handleInputChange}
                           placeholder="e.g. Kanni (Virgo)"
-                          className="w-full h-10 px-3 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-10 px-3 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2118' }}>
                           Nakshatram (Birth Star)
                         </label>
                         <input
@@ -974,14 +1288,15 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.nakshatram}
                           onChange={handleInputChange}
                           placeholder="e.g. Uthiram / Hastham"
-                          className="w-full h-10 px-3 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-10 px-3 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-xs font-semibold mb-1 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2118' }}>
                           Lagnam
                         </label>
                         <input
@@ -990,12 +1305,13 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.lagnam}
                           onChange={handleInputChange}
                           placeholder="e.g. Thulam"
-                          className="w-full h-10 px-3 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-10 px-3 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold mb-1 text-content-primary">
+                        <label className="block text-xs font-semibold mb-1" style={{ color: '#2B2118' }}>
                           Dosham Status
                         </label>
                         <input
@@ -1004,7 +1320,8 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
                           value={formData.dosham}
                           onChange={handleInputChange}
                           placeholder="e.g. No Dosham / Suddha Jathagam"
-                          className="w-full h-10 px-3 rounded-lg text-xs border border-line bg-white"
+                          className="w-full h-10 px-3 rounded-lg text-xs"
+                          style={{ border: '1px solid #EAE1D3', backgroundColor: '#FFFFFF' }}
                         />
                       </div>
                     </div>
@@ -1016,63 +1333,69 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
               {currentStep === 8 && (
                 <div className="space-y-5 animate-in fade-in duration-150">
                   <div className="space-y-1.5 pb-2 border-b border-line">
-                    <span className="text-[11px] font-bold uppercase tracking-wider block text-sandal-600">
+                    <span
+                      className="text-[11px] font-bold uppercase tracking-wider block"
+                      style={{ color: '#B48A4A' }}
+                    >
                       Step 8 • Final Review & Admin Gate
                     </span>
-                    <h3 className="text-lg font-bold text-content-primary">
+                    <h3 className="text-lg font-bold" style={{ color: '#2B2118' }}>
                       Review your responses before submitting
                     </h3>
-                    <p className="text-xs text-content-secondary">
+                    <p className="text-xs" style={{ color: '#66574A' }}>
                       Ensure all details are accurate. Submissions are queued for verification by the Vadalur Admin Desk.
                     </p>
                   </div>
 
-                  <div className="p-5 rounded-xl space-y-3 text-xs bg-sandal-100 border border-line">
+                  <div
+                    className="p-5 rounded-xl space-y-3 text-xs"
+                    style={{ backgroundColor: '#FAF4EB', border: '1px solid #EAE1D3' }}
+                  >
                     <div className="flex justify-between py-1.5 border-b border-line">
-                      <span className="text-content-secondary">Q1. Candidate Name:</span>
-                      <strong className="text-content-primary">{formData.name} ({formData.gender}, {formData.age} yrs)</strong>
+                      <span style={{ color: '#66574A' }}>Q1. Candidate Name:</span>
+                      <strong style={{ color: '#2B2118' }}>{formData.name} ({formData.gender}, {formData.age} yrs)</strong>
                     </div>
 
                     <div className="flex justify-between py-1.5 border-b border-line">
-                      <span className="text-content-secondary">Q2. Address:</span>
-                      <strong className="text-content-primary">{formData.doorNo}, {formData.city}, {formData.district}</strong>
+                      <span style={{ color: '#66574A' }}>Q2. Address:</span>
+                      <strong style={{ color: '#2B2118' }}>{formData.doorNo}, {formData.city}, {formData.district}</strong>
                     </div>
 
                     <div className="flex justify-between py-1.5 border-b border-line">
-                      <span className="text-content-secondary">Q3. Religion:</span>
-                      <strong className="text-content-primary">{formData.religion}</strong>
+                      <span style={{ color: '#66574A' }}>Q3. Religion:</span>
+                      <strong style={{ color: '#2B2118' }}>{formData.religion}</strong>
                     </div>
 
                     <div className="flex justify-between py-1.5 border-b border-line">
-                      <span className="text-content-secondary">Q4. Job & Salary:</span>
-                      <strong className="text-content-primary">{formData.job} ({formData.salary})</strong>
+                      <span style={{ color: '#66574A' }}>Q4. Job & Salary:</span>
+                      <strong style={{ color: '#2B2118' }}>{formData.job} ({formData.salary})</strong>
                     </div>
 
                     <div className="flex justify-between py-1.5 border-b border-line">
-                      <span className="text-content-secondary">Q5. Following Vallalar:</span>
-                      <strong className="text-content-primary">{formData.vallalarFollowYears} Years</strong>
+                      <span style={{ color: '#66574A' }}>Q5. Following Vallalar:</span>
+                      <strong style={{ color: '#2B2118' }}>{formData.vallalarFollowYears} Years</strong>
                     </div>
 
                     <div className="flex justify-between py-1.5 border-b border-line">
-                      <span className="text-content-secondary">Q6. Non-Veg Diet:</span>
-                      <strong className="text-sandal-700">
+                      <span style={{ color: '#66574A' }}>Q6. Non-Veg Diet:</span>
+                      <strong style={{ color: '#874812' }}>
                         {formData.eatNonVeg === 'No' ? 'No (Pure Vegetarian / ஜீவகாருண்யம்)' : `Yes (${formData.nonVegFollowYears})`}
                       </strong>
                     </div>
 
                     <div className="flex justify-between py-1.5">
-                      <span className="text-content-secondary">Q7. Uploaded Jaatagam:</span>
-                      <strong className="text-content-primary">{formData.jaatagamFileName} ({formData.raasi} / {formData.nakshatram})</strong>
+                      <span style={{ color: '#66574A' }}>Q7. Uploaded Jaatagam:</span>
+                      <strong style={{ color: '#2B2118' }}>{formData.jaatagamFileName} ({formData.raasi} / {formData.nakshatram})</strong>
                     </div>
                   </div>
 
                   {/* Admin Publishing Gate Reminder */}
-                  <div 
+                  <div
                     className="p-4 rounded-xl flex items-start gap-3"
-                    style={{ backgroundColor: '#FFFBEB', border: '1px solid #FCD34D' }}
+                    style={{ backgroundColor: '#FAF4EB', border: '1px solid #A46116' }}
                   >
-                    <ShieldCheck className="w-5 h-5 flex-shrink-0 mt-0.5 text-sandal-700" />
-                    <p className="text-xs leading-relaxed text-sandal-700">
+                    <ShieldCheck className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: '#874812' }} />
+                    <p className="text-xs leading-relaxed" style={{ color: '#874812' }}>
                       <strong>Strict Admin Verification Policy:</strong> After you click Submit, your profile will be queued as <em>"Pending Approval"</em>. It will <strong>only become visible to other customers</strong> after the Administrative Desk verifies your credentials and approves the submission.
                     </p>
                   </div>
@@ -1086,61 +1409,66 @@ export default function RegistrationModal({ isOpen, onClose, onRegisterSuccess }
 
         {/* ================= MODAL FOOTER CONTROLS ================= */}
         {!submitted && (
-          <div className="p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white border-t border-line">
+          <div
+            className="p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 bg-white"
+            style={{ borderTop: '1px solid #EAE1D3' }}
+          >
             {/* Left: Previous Question / Cancel */}
             <div className="flex items-center gap-2 w-full sm:w-auto">
               {currentStep > 1 ? (
                 <button
                   type="button"
                   onClick={prevStep}
-                  className="w-full sm:w-auto px-4 h-11 rounded-lg border border-line text-xs font-semibold text-content-secondary hover:text-content-primary hover:bg-sandal-100 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full sm:w-auto px-4 h-11 rounded-lg border border-line text-xs font-semibold text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span>Previous</span>
+                  <span>{t('previousBtn')}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full sm:w-auto px-4 h-11 rounded-lg border border-line text-xs font-semibold text-content-secondary hover:text-content-primary hover:bg-sandal-100 transition cursor-pointer"
+                  className="w-full sm:w-auto px-4 h-11 rounded-lg border border-line text-xs font-semibold text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition cursor-pointer"
                 >
-                  Cancel
+                  {t('cancelBtn')}
                 </button>
               )}
             </div>
 
             {/* Right: Save Draft & Save & Continue Buttons */}
             <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
-              
+
               {/* EXPLICIT SAVE DRAFT BUTTON (Always accessible) */}
               <button
                 type="button"
                 onClick={handleSaveDraft}
-                className="px-4 h-11 rounded-lg border border-line text-xs font-semibold text-content-secondary hover:text-content-primary hover:bg-sandal-100 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                className="px-4 h-11 rounded-lg border border-line text-xs font-semibold text-content-secondary hover:text-content-primary hover:bg-surface-secondary transition flex items-center justify-center gap-1.5 cursor-pointer"
                 title="Save current progress as draft"
               >
                 <Save className="w-4 h-4 text-content-muted" />
-                <span>Save Draft</span>
+                <span>{isTa ? 'வரைவு சேமி' : 'Save Draft'}</span>
               </button>
 
-              {/* SAVE & CONTINUE / SUBMIT BUTTON (Deep Sandalwood) */}
+              {/* SAVE & CONTINUE / SUBMIT BUTTON */}
               {currentStep <= totalQuestions ? (
                 <button
                   type="button"
                   onClick={validateAndNext}
-                  className="px-6 h-11 rounded-lg text-xs font-semibold text-white shadow-sm transition flex items-center justify-center gap-2 cursor-pointer flex-1 sm:flex-none bg-sandal-700"
+                  className="px-6 h-11 rounded-lg text-xs font-semibold text-white shadow-sm transition flex items-center justify-center gap-2 cursor-pointer flex-1 sm:flex-none hover:opacity-90"
+                  style={{ backgroundColor: '#874812' }}
                 >
-                  <span>Save & Continue</span>
+                  <span>{t('nextStepBtn')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={handleFinalSubmit}
-                  className="px-7 h-11 rounded-lg text-xs font-semibold text-white shadow-sm transition flex items-center justify-center gap-2 cursor-pointer flex-1 sm:flex-none bg-sandal-700"
+                  className="px-7 h-11 rounded-lg text-xs font-semibold text-white shadow-sm transition flex items-center justify-center gap-2 cursor-pointer flex-1 sm:flex-none hover:opacity-90"
+                  style={{ backgroundColor: '#874812' }}
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  <span>Submit for Admin Approval</span>
+                  <span>{t('submitRegBtn')}</span>
                 </button>
               )}
 

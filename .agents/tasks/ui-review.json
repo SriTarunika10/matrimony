@@ -1,0 +1,16 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": "B1",
+      "severity": "blocker",
+      "file": "src/App.jsx",
+      "line": 357,
+      "title": "Broken JSX in member view — DashboardMatches never renders",
+      "description": "The member view wrapper reads `<div className=\"space-y-6\"> && (` — the `&&` operator and opening `(` are injected directly into the JSX element body instead of inside a `{…}` expression. The `{activeTab === 'matches' && (…)}` guard has been removed and replaced with this malformed construct. The closing `)}` on the DashboardMatches block has no matching opening `{`, making this invalid JSX. This produces a React render error for every logged-in member, making the entire member directory view unreachable.",
+      "consequence": "Every member who logs in sees a blank view or a React runtime crash instead of their matches dashboard.",
+      "correction": "Restore the conditional: `{activeTab === 'matches' && (<DashboardMatches … />)}` as a proper JSX expression child of `<div className=\"space-y-6\">`."
+    }
+  ],
+  "reviewDoc": "d:\\Projects-Shellkode\\matrimony\\.agents\\tasks\\ui-review.md"
+}
